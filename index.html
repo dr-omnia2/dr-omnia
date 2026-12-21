@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#060309" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>DR OMNIA</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,12 +20,12 @@
     }
 
     html, body {
-      width: 100vw;
-      height: 100vh;
-      height: 100dvh;
-      overflow: hidden;
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
       background: #060309;
-      background-image: radial-gradient(ellipse 85% 75% at 50% 48%, #150716 0%, #0b040e 52%, #060309 100%);
+      overflow: hidden;
       touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
       user-select: none;
@@ -34,10 +35,11 @@
     #stage {
       position: fixed;
       inset: 0;
-      width: 100vw;
-      height: 100vh;
-      height: 100dvh;
+      width: 100%;
+      height: 100%;
       display: block;
+      border: 0;
+      outline: 0;
       z-index: 1;
     }
 
@@ -968,31 +970,36 @@
       const raysCacheCtx = raysCache.getContext('2d');
 
       function rebuildBackdropCaches() {
-        const cw = Math.max(1, Math.round(W * DPR));
-        const ch = Math.max(1, Math.round(H * DPR));
+        const cw = Math.max(1, Math.ceil((W + 2) * DPR));
+        const ch = Math.max(1, Math.ceil((H + 2) * DPR));
         bgCache.width = cw;
         bgCache.height = ch;
         bgCacheCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
-        const bgGrad = bgCacheCtx.createRadialGradient(cx, cy * 0.94, 10, cx, cy, Math.max(W, H) * 0.85);
+        // Solid #060309 base with +2px overdraw to eliminate fractional-DPR edge seams
+        bgCacheCtx.fillStyle = '#060309';
+        bgCacheCtx.fillRect(-2, -2, W + 4, H + 4);
+
+        const bgGrad = bgCacheCtx.createRadialGradient(cx, cy * 0.92, 10, cx, cy * 0.95, Math.max(W, H) * 0.72);
         bgGrad.addColorStop(0, '#160718');
         bgGrad.addColorStop(0.46, '#0D0410');
+        bgGrad.addColorStop(0.86, '#060309');
         bgGrad.addColorStop(1, '#060309');
         bgCacheCtx.fillStyle = bgGrad;
-        bgCacheCtx.fillRect(0, 0, W, H);
+        bgCacheCtx.fillRect(-2, -2, W + 4, H + 4);
 
-        // Bake diagonal champagne-gold volumetric rays once
+        // Bake diagonal champagne-gold volumetric rays once (fading cleanly to 0 before bottom edge)
         raysCache.width = cw;
         raysCache.height = ch;
         raysCacheCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
-        raysCacheCtx.clearRect(0, 0, W, H);
+        raysCacheCtx.clearRect(0, 0, W + 2, H + 2);
 
         const rays = [
           { x: -W * 0.08, w: W * 0.26, ang: 0.42, op: 0.072 },
           { x: W * 0.14,  w: W * 0.20, ang: 0.46, op: 0.055 },
           { x: W * 0.36,  w: W * 0.18, ang: 0.50, op: 0.038 }
         ];
-        const rayLen = Math.hypot(W, H) * 1.18;
+        const rayLen = Math.hypot(W, H) * 0.98;
         rays.forEach((ray) => {
           raysCacheCtx.save();
           raysCacheCtx.translate(ray.x, -H * 0.16);
@@ -1000,6 +1007,7 @@
           const g = raysCacheCtx.createLinearGradient(0, 0, 0, rayLen);
           g.addColorStop(0, `rgba(250, 218, 152, ${(ray.op * 1.25).toFixed(4)})`);
           g.addColorStop(0.45, `rgba(232, 184, 114, ${(ray.op * 0.55).toFixed(4)})`);
+          g.addColorStop(0.92, 'rgba(232, 184, 114, 0)');
           g.addColorStop(1, 'rgba(232, 184, 114, 0)');
           raysCacheCtx.fillStyle = g;
           raysCacheCtx.beginPath();
@@ -1011,6 +1019,15 @@
           raysCacheCtx.fill();
           raysCacheCtx.restore();
         });
+
+        // Soft bottom-edge mask so volumetric rays dissolve seamlessly into #060309
+        raysCacheCtx.globalCompositeOperation = 'destination-out';
+        const bottomFade = raysCacheCtx.createLinearGradient(0, H * 0.86, 0, H);
+        bottomFade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        bottomFade.addColorStop(1, 'rgba(0, 0, 0, 1)');
+        raysCacheCtx.fillStyle = bottomFade;
+        raysCacheCtx.fillRect(-2, H * 0.86, W + 4, H * 0.16 + 4);
+        raysCacheCtx.globalCompositeOperation = 'source-over';
       }
 
       // =========================================================================
@@ -2160,15 +2177,13 @@
       }
 
       function resize() {
-        W = window.innerWidth;
-        H = window.innerHeight;
+        W = canvas.clientWidth || window.innerWidth;
+        H = canvas.clientHeight || window.innerHeight;
         isMobile = W <= 768;
         DPR = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
 
-        canvas.width = Math.round(W * DPR);
-        canvas.height = Math.round(H * DPR);
-        canvas.style.width = W + 'px';
-        canvas.style.height = H + 'px';
+        canvas.width = Math.ceil(W * DPR);
+        canvas.height = Math.ceil(H * DPR);
 
         cx = W * 0.5;
         cy = H * 0.50;
@@ -2191,6 +2206,9 @@
       }
 
       window.addEventListener('resize', resize, { passive: true });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', resize, { passive: true });
+      }
 
       // =========================================================================
       // MAIN 60FPS ANIMATION LOOP (ZERO gradients / shadowBlur / filter calls!)
@@ -2217,14 +2235,16 @@
         ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
         ctx.globalAlpha = 1;
 
-        // 1. Cached Obsidian-Velvet Backdrop (single fast drawImage)
-        ctx.drawImage(bgCache, 0, 0, W, H);
+        // 1. Cached Obsidian-Velvet Backdrop (+2px overdraw prevents fractional-DPR bottom seam)
+        ctx.fillStyle = '#060309';
+        ctx.fillRect(-2, -2, W + 4, H + 4);
+        ctx.drawImage(bgCache, 0, 0, W + 2, H + 2);
 
         // 2. Cached Diagonal Champagne-Gold Volumetric Light Rays (gentle breathing alpha)
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
         ctx.globalAlpha = 0.78 + 0.22 * Math.sin(elapsed * 0.42);
-        ctx.drawImage(raysCache, 0, 0, W, H);
+        ctx.drawImage(raysCache, 0, 0, W + 2, H + 2);
 
         // 3. Gentle Floating Gold-Dust Bokeh
         for (let i = 0; i < bokehList.length; i++) {
